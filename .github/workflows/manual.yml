@@ -1,0 +1,60 @@
+name: Build SideStore IPA
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: personal-ios
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      TERM: xterm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Check source revisions and tools
+        run: |
+          set -euo pipefail
+          test "$(git -C Dependencies/SideSign rev-parse HEAD)" = 7417e88a46ae458b02aedf46d315e65be7c70277
+          test "$(git -C Dependencies/minimuxer rev-parse HEAD)" = f7799c48a95a09ec4c94a8df58b0a55e0d8bb2bb
+          git rev-parse HEAD > source.txt
+          git submodule status >> source.txt
+          cat source.txt
+          xcodebuild -version
+          command -v ldid >/dev/null || brew install ldid
+          command -v xcbeautify >/dev/null || brew install xcbeautify
+      - name: Archive for local signing
+        run: |
+          set -euo pipefail
+          NSUnbufferedIO=YES make -B build 2>&1 | tee "$RUNNER_TEMP/build.log" | xcbeautify --renderer github-actions || {
+            tail -n 70 "$RUNNER_TEMP/build.log"
+            exit 1
+          }
+          git diff --exit-code -- AltStore.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          make fakesign
+          make ipa > "$RUNNER_TEMP/ipa.log"
+          unzip -tq SideStore.ipa
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' SideStore.xcarchive/Products/Applications/SideStore.app/Info.plist)" = com.SideStore.SideStore
+          shasum -a 256 SideStore.ipa | tee SideStore.ipa.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SideStore-iphone
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          path: |
+            SideStore.ipa
+            SideStore.ipa.sha256
+            source.txt
+      - name: Test SideSign request construction with synthetic data
+        run: swift test --package-path Dependencies/SideSign --filter GrandSlamHeadersTests
