@@ -25,7 +25,7 @@ jobs:
       - name: Check source revisions and tools
         run: |
           set -euo pipefail
-          test "$(git -C Dependencies/SideSign rev-parse HEAD)" = 7417e88a46ae458b02aedf46d315e65be7c70277
+          test "$(git -C Dependencies/SideSign rev-parse HEAD)" = 5e2096efa82168178815a47e2ab5d57d93671b5b
           test "$(git -C Dependencies/minimuxer rev-parse HEAD)" = f7799c48a95a09ec4c94a8df58b0a55e0d8bb2bb
           git rev-parse HEAD > source.txt
           git submodule status >> source.txt
